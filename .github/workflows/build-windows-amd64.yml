@@ -1,0 +1,84 @@
+name: build-windows-amd64
+
+# 单平台发布流：只编译 windows/amd64，内嵌静态前端，产出一个 zip。
+# 与 release.yml（push v* 触发五平台矩阵 + Docker）互不影响。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（写入二进制 -X main.version 与 zip 文件名；留空则用 git describe）"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-amd64-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-amd64:
+    runs-on: ubuntu-latest
+    env:
+      ARTEX_TARGET_OS: windows
+      ARTEX_TARGET_ARCH: amd64
+      ARTEX_BUILD_VERSION: ${{ inputs.version }}
+      ARTEX_COMPRESS: "0"
+      ARTEX_PACKAGE: "1"
+      ARTEX_PACKAGE_DIR: dist
+      ARTEX_OUTPUT_DIR: dist
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Build windows/amd64 and package zip
+        run: ./build.sh --target windows/amd64
+
+      - name: Inspect artifact
+        run: |
+          set -euo pipefail
+          binary="dist/artex-windows-amd64/artex.exe"
+          file "$binary"
+          ls -lh "$binary"
+          archive="$(ls dist/*.zip | head -n1)"
+          unzip -l "$archive"
+          unzip -l "$archive" | grep -qE 'artex\.exe$' || { echo "zip 内缺少 artex.exe"; exit 1; }
+          cat dist/SHA256SUMS
+
+      - name: Write job summary
+        run: |
+          set -euo pipefail
+          archive="$(ls dist/*.zip | head -n1)"
+          {
+            echo "### Windows amd64 构建完成"
+            echo ""
+            echo "- 压缩包：\`$(basename "$archive")\`"
+            echo "- 大小：$(du -h "$archive" | cut -f1)"
+            echo "- 版本：\`$(grep -o 'artex-[^ ]*' dist/SHA256SUMS | head -n1)\`"
+            echo "- 提交：\`${GITHUB_SHA}\`"
+            echo ""
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artex-windows-amd64
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
