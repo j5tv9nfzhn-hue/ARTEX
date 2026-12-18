@@ -44,7 +44,7 @@ jobs:
           cache: true
 
       - name: Build windows/amd64 and package zip
-        run: ./build.sh --target windows/amd64
+        run: bash ./build.sh --target windows/amd64
 
       - name: Inspect artifact
         run: |
